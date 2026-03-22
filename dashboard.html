@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>homelab-dash</title>
+    <link rel="stylesheet" href="https://unpkg.com/@knadh/oat/oat.min.css">
+    <script src="https://unpkg.com/@knadh/oat/oat.min.js" defer></script>
+    <style>
+        :root {
+            --color-primary: #6c9bff;
+        }
+        body { max-width: 960px; margin: 0 auto; padding: 1rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1rem 0; }
+        .metric-card { border: 1px solid var(--color-border, #333); border-radius: 8px; padding: 1rem; text-align: center; }
+        .metric-card h3 { margin: 0 0 0.25rem; font-size: 0.85rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.05em; }
+        .metric-card .value { font-size: 2rem; font-weight: bold; }
+        .metric-card .sub { font-size: 0.8rem; opacity: 0.6; }
+        .bar-bg { background: var(--color-border, #333); border-radius: 4px; height: 8px; margin-top: 0.5rem; overflow: hidden; }
+        .bar-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+        .bar-fill.ok { background: #4ade80; }
+        .bar-fill.warn { background: #facc15; }
+        .bar-fill.crit { background: #f87171; }
+        .state-running { color: #4ade80; }
+        .state-exited { color: #f87171; }
+        .state-paused { color: #facc15; }
+        header { display: flex; justify-content: space-between; align-items: center; }
+        header small { opacity: 0.5; }
+        #error-banner { display: none; padding: 0.5rem 1rem; background: #f8717133; border: 1px solid #f87171; border-radius: 6px; margin-bottom: 1rem; }
+        table { width: 100%; }
+        @media (max-width: 600px) {
+            .grid { grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+            .metric-card .value { font-size: 1.5rem; }
+            table, thead, tbody, th, td, tr { display: block; }
+            thead { display: none; }
+            tr { border: 1px solid var(--color-border, #333); border-radius: 8px; padding: 0.75rem; margin-bottom: 0.5rem; }
+            td { padding: 0.15rem 0; border: none; }
+            td:first-child { font-size: 1.1rem; }
+            td:before { content: attr(data-label); font-size: 0.75rem; opacity: 0.6; display: block; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>homelab-dash</h1>
+        <small id="last-update">loading...</small>
+    </header>
+
+    <div id="error-banner"></div>
+
+    <section>
+        <h2>System</h2>
+        <div class="grid" id="system-grid">
+            <div class="metric-card">
+                <h3>CPU</h3>
+                <div class="value" id="cpu-val">--</div>
+                <div class="bar-bg"><div class="bar-fill ok" id="cpu-bar" style="width:0%"></div></div>
+            </div>
+            <div class="metric-card">
+                <h3>Memory</h3>
+                <div class="value" id="mem-val">--</div>
+                <div class="sub" id="mem-sub"></div>
+                <div class="bar-bg"><div class="bar-fill ok" id="mem-bar" style="width:0%"></div></div>
+            </div>
+            <div class="metric-card">
+                <h3>Disk</h3>
+                <div class="value" id="disk-val">--</div>
+                <div class="sub" id="disk-sub"></div>
+                <div class="bar-bg"><div class="bar-fill ok" id="disk-bar" style="width:0%"></div></div>
+            </div>
+            <div class="metric-card">
+                <h3>Swap</h3>
+                <div class="value" id="swap-val">--</div>
+                <div class="sub" id="swap-sub"></div>
+                <div class="bar-bg"><div class="bar-fill ok" id="swap-bar" style="width:0%"></div></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Containers <small id="container-count"></small></h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Image</th>
+                    <th>State</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="container-tbody">
+                <tr><td colspan="4">loading...</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <script>
+        const $ = (id) => document.getElementById(id);
+
+        function barClass(pct) {
+            if (pct > 90) return "bar-fill crit";
+            if (pct > 70) return "bar-fill warn";
+            return "bar-fill ok";
+        }
+
+        function gb(mb) { return (mb / 1024).toFixed(1) + " GB"; }
+
+        function updateSystem(d) {
+            $("cpu-val").textContent = d.cpu_percent.toFixed(1) + "%";
+            $("cpu-bar").style.width = d.cpu_percent + "%";
+            $("cpu-bar").className = barClass(d.cpu_percent);
+
+            $("mem-val").textContent = d.mem_percent.toFixed(1) + "%";
+            $("mem-sub").textContent = gb(d.mem_used_mb) + " / " + gb(d.mem_total_mb);
+            $("mem-bar").style.width = d.mem_percent + "%";
+            $("mem-bar").className = barClass(d.mem_percent);
+
+            $("disk-val").textContent = d.disk_percent.toFixed(1) + "%";
+            $("disk-sub").textContent = d.disk_used_gb + " GB / " + d.disk_total_gb + " GB";
+            $("disk-bar").style.width = d.disk_percent + "%";
+            $("disk-bar").className = barClass(d.disk_percent);
+
+            // Hide swap card — no swap data in API yet
+            $("swap-val").textContent = "N/A";
+            $("swap-sub").textContent = "";
+        }
+
+        function stateClass(state) {
+            if (state === "running") return "state-running";
+            if (state === "exited") return "state-exited";
+            if (state === "paused") return "state-paused";
+            return "";
+        }
+
+        function updateContainers(data) {
+            const containers = data.containers || [];
+            $("container-count").textContent = "(" + containers.length + ")";
+            const tbody = $("container-tbody");
+
+            if (containers.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4">No containers found</td></tr>';
+                return;
+            }
+
+            // Sort: running first, then by name
+            containers.sort((a, b) => {
+                if (a.status.startsWith("Up") && !b.status.startsWith("Up")) return -1;
+                if (!a.status.startsWith("Up") && b.status.startsWith("Up")) return 1;
+                return a.name.localeCompare(b.name);
+            });
+
+            tbody.innerHTML = containers.map(c => {
+                const state = c.status.startsWith("Up") ? "running" : "exited";
+                return `<tr>
+                    <td data-label="Name"><strong>${esc(c.name)}</strong></td>
+                    <td data-label="Image"><code>${esc(shortImage(c.image))}</code></td>
+                    <td data-label="State"><span class="${stateClass(state)}">${esc(state)}</span></td>
+                    <td data-label="Status">${esc(c.status)}</td>
+                </tr>`;
+            }).join("");
+        }
+
+        function shortImage(img) {
+            // Trim registry prefix for readability
+            return img.replace(/^(ghcr\.io|docker\.io|registry\.hub\.docker\.com)\//, "");
+        }
+
+        function esc(s) {
+            const el = document.createElement("span");
+            el.textContent = s;
+            return el.innerHTML;
+        }
+
+        function showError(msg) {
+            const banner = $("error-banner");
+            banner.textContent = msg;
+            banner.style.display = "block";
+        }
+
+        function hideError() {
+            $("error-banner").style.display = "none";
+        }
+
+        async function refresh() {
+            try {
+                const [sysRes, ctrRes] = await Promise.all([
+                    fetch("/api/system"),
+                    fetch("/api/containers")
+                ]);
+
+                if (!sysRes.ok || !ctrRes.ok) throw new Error("API returned error");
+
+                updateSystem(await sysRes.json());
+                updateContainers(await ctrRes.json());
+                hideError();
+                $("last-update").textContent = "updated " + new Date().toLocaleTimeString();
+            } catch (e) {
+                showError("Failed to fetch data: " + e.message);
+            }
+        }
+
+        refresh();
+        setInterval(refresh, 5000);
+    </script>
+</body>
+</html>
